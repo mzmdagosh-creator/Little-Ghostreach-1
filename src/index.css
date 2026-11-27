@@ -11,7 +11,7 @@
     color: #e8dcc4;
     user-select: none;
     -webkit-user-select: none;
-    touch-action: none;
+    touch-action: manipulation;
     font-family: "Palatino Linotype", "Book Antiqua", Palatino, "Times New Roman", Georgia, serif;
   }
 }

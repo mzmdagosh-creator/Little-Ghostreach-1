@@ -65,7 +65,8 @@ export default function App() {
   });
 
   // React UI state synced cleanly at low frequency or on transitions
-  const [screen, setScreen] = useState<GameScreenState>('TITLE');
+  const [screen, setScreen] = useState<GameScreenState>('SPLASH');
+  const [splashOpacity, setSplashOpacity] = useState<number>(0);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [showTouchControls, setShowTouchControls] = useState<boolean>(false);
   const [showDebugF2, setShowDebugF2] = useState<boolean>(false);
@@ -98,6 +99,7 @@ export default function App() {
   const simRef = useRef<{
     screen: GameScreenState;
     previousScreen: GameScreenState;
+    splashTimer: number;
     player: PlayerState;
     stage: StageDefinition;
     clearedStages: Record<string, boolean>;
@@ -129,8 +131,9 @@ export default function App() {
       interactJustPressed: boolean;
     };
   }>({
-    screen: 'TITLE',
+    screen: 'SPLASH',
     previousScreen: 'TITLE',
+    splashTimer: 0,
     player: createInitialPlayer(),
     stage: buildStage('sanctuary', {}, { amber: false, emerald: false, sapphire: false }),
     clearedStages: {},
@@ -336,6 +339,14 @@ export default function App() {
     }
   };
 
+  const handleSkipSplash = () => {
+    const sim = simRef.current;
+    if (sim.screen === 'SPLASH') {
+      sim.screen = 'TITLE';
+      setScreen('TITLE');
+    }
+  };
+
   // Maintain strict 16:9 horizontal landscape dimensions on window resize
   useEffect(() => {
     const updateSize = () => {
@@ -375,6 +386,11 @@ export default function App() {
       setShowTouchControls(false);
 
       const sim = simRef.current;
+      if (sim.screen === 'SPLASH') {
+        handleSkipSplash();
+        return;
+      }
+
       if (e.code === 'Escape') {
         if (sim.screen === 'HOW_TO_PLAY') {
           sim.screen = sim.previousScreen;
@@ -500,6 +516,27 @@ export default function App() {
       const sim = simRef.current;
       const timeSec = now * 0.001;
 
+      // =====================================================================
+      // 0. SPLASH SCREEN FADE-IN (0..1.1s) -> HOLD (1.1..2.3s) -> FADE-OUT (2.3..3.4s)
+      // =====================================================================
+      if (sim.screen === 'SPLASH') {
+        sim.splashTimer += dt;
+        const t = sim.splashTimer;
+        let alpha = 0;
+        if (t < 1.1) {
+          alpha = t / 1.1;
+        } else if (t < 2.3) {
+          alpha = 1;
+        } else if (t < 3.4) {
+          alpha = 1 - (t - 2.3) / 1.1;
+        } else {
+          sim.screen = 'TITLE';
+          setScreen('TITLE');
+          alpha = 0;
+        }
+        setSplashOpacity(Math.max(0, Math.min(1, alpha)));
+      }
+
       ctx.save();
       ctx.scale(dpr, dpr);
 
@@ -514,9 +551,9 @@ export default function App() {
       }
 
       // =====================================================================
-      // B. TITLE SCREEN LIVE ATMOSPHERIC CAMERA PAN
+      // B. TITLE / SPLASH SCREEN LIVE ATMOSPHERIC CAMERA PAN
       // =====================================================================
-      if (sim.screen === 'TITLE') {
+      if (sim.screen === 'TITLE' || sim.screen === 'SPLASH') {
         sim.cameraX = 280 + Math.sin(timeSec * 0.35) * 240;
         sim.player.x = sim.cameraX + VIRTUAL_WIDTH * 0.64;
         sim.player.y = GROUND_Y - 12 + Math.sin(timeSec * 3.2) * 10;
@@ -741,7 +778,6 @@ export default function App() {
       for (const enemy of sim.stage.enemies) {
         if (enemy.hp <= 0) continue;
 
-        // Ground Danger Telegraph Indicator before Charges / Slams / Leaps / Projectiles
         if (enemy.state === 'telegraph') {
           ctx.save();
           const pulse = 0.55 + 0.4 * Math.sin(timeSec * 30);
@@ -760,7 +796,6 @@ export default function App() {
           ctx.fillRect(dangerX, GROUND_Y - 8, dangerW, 10);
           ctx.strokeRect(dangerX, GROUND_Y - 8, dangerW, 10);
 
-          // Glowing Golden Warning Ring around telegraphing enemy
           ctx.beginPath();
           ctx.arc(
             enemy.x,
@@ -780,7 +815,6 @@ export default function App() {
           ctx.restore();
         }
 
-        // Stunned Stars indicator
         if (enemy.state === 'stunned') {
           ctx.fillStyle = '#fbbf24';
           ctx.font = 'bold 13px "Cinzel", Georgia, serif';
@@ -810,7 +844,6 @@ export default function App() {
           attackProgress: enemyAttackProg,
         });
 
-        // Individual Enemy Health Bar (for non-bosses)
         if (!enemy.isBoss) {
           const barW = 58;
           const barH = 6;
@@ -874,7 +907,6 @@ export default function App() {
         sim.player.parryEmpowerTimer > 0
       );
 
-      // Ghost Dash Cooldown Mini-Bar right below Ghost Hero when recharging
       if (sim.player.dashCooldown > 0) {
         const cdRatio = 1 - sim.player.dashCooldown / sim.player.dashMaxCooldown;
         ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
@@ -928,7 +960,7 @@ export default function App() {
       ctx.restore();
 
       // =====================================================================
-      // F. OFFSCREEN 2D NOCTURNAL LIGHTING & FOREGROUND SILHOUETTE PASS
+      // F. OFFSCREEN 2D NOCTURNAL LIGHTING & ZONE PARTICLE WEATHER SYSTEM
       // =====================================================================
       renderLightingPass(
         ctx,
@@ -938,7 +970,8 @@ export default function App() {
         sim.player,
         sim.projectiles,
         worldLights,
-        timeSec
+        timeSec,
+        sim.stage.theme
       );
 
       ctx.restore();
@@ -1124,11 +1157,12 @@ export default function App() {
       >
         <canvas
           ref={canvasRef}
-          className="block w-full h-full cursor-crosshair"
+          className="block w-full h-full cursor-crosshair touch-none"
         />
 
         <MedievalHUD
           screen={screen}
+          splashOpacity={splashOpacity}
           soundEnabled={soundEnabled}
           showTouchControls={showTouchControls}
           showDebugF2={showDebugF2}
@@ -1142,6 +1176,7 @@ export default function App() {
           cutsceneIndex={cutsceneIndex}
           activeDialogue={activeDialogue}
           bannerToast={bannerToast}
+          onSkipSplash={handleSkipSplash}
           onStartQuest={handleStartQuest}
           onOpenHowToPlay={() => {
             simRef.current.previousScreen = simRef.current.screen;

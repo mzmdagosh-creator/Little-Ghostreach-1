@@ -1,16 +1,16 @@
 /**
- * Gothic Dark-Fantasy Medieval HUD, Asymmetrical Title Screen,
+ * Gothic Dark-Fantasy Medieval HUD, Fading Splash Screen, Asymmetrical Title Screen,
  * Parchment Story Modals, Dual Ending Choice, Mobile Touch Controls & F2 Debug Overlay
- * Positioned strictly inside the locked 16:9 Horizontal Landscape Stage Container.
  */
 
-import React from 'react';
+import React, { useRef } from 'react';
 import { WEAPON_CATALOG } from '../engine/combat';
 import { EnemyEntity, PlayerState } from '../engine/physics';
 import { getAllSpriteStatuses, SPRITE_MANIFEST, SpriteKey } from '../engine/spriteLoader';
 import { CutsceneShot, INTRO_CUTSCENE_SHOTS } from '../scenes/cutscene';
 
 export type GameScreenState =
+  | 'SPLASH'
   | 'TITLE'
   | 'CUTSCENE'
   | 'PLAYING'
@@ -33,6 +33,7 @@ export interface ActiveDialogueState {
 
 export interface MedievalHUDProps {
   screen: GameScreenState;
+  splashOpacity: number;
   soundEnabled: boolean;
   showTouchControls: boolean;
   showDebugF2: boolean;
@@ -46,6 +47,7 @@ export interface MedievalHUDProps {
   cutsceneIndex: number;
   activeDialogue: ActiveDialogueState | null;
   bannerToast: { title: string; subtitle: string } | null;
+  onSkipSplash: () => void;
   onStartQuest: () => void;
   onOpenHowToPlay: () => void;
   onCloseHowToPlay: () => void;
@@ -63,6 +65,7 @@ export interface MedievalHUDProps {
 
 export const MedievalHUD: React.FC<MedievalHUDProps> = ({
   screen,
+  splashOpacity,
   soundEnabled,
   showTouchControls,
   showDebugF2,
@@ -75,6 +78,7 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
   cutsceneIndex,
   activeDialogue,
   bannerToast,
+  onSkipSplash,
   onStartQuest,
   onOpenHowToPlay,
   onCloseHowToPlay,
@@ -89,6 +93,27 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
   onRestartGame,
   onTouchInput,
 }) => {
+  const lastActionTimeRef = useRef<number>(0);
+
+  /**
+   * Ensures buttons respond reliably across Desktop Mouse, Trackpad, Mobile Touch, and WebView
+   * without double-firing when both pointerup/touchend and click trigger.
+   */
+  const makeReliablePress = (handler: () => void) => {
+    const invoke = (e: React.SyntheticEvent) => {
+      e.stopPropagation();
+      const now = performance.now();
+      if (now - lastActionTimeRef.current < 220) return;
+      lastActionTimeRef.current = now;
+      handler();
+    };
+    return {
+      onClick: invoke,
+      onPointerUp: invoke,
+      onTouchEnd: invoke,
+    };
+  };
+
   const dashReadyRatio =
     player.dashMaxCooldown > 0
       ? Math.max(0, Math.min(1, 1 - player.dashCooldown / player.dashMaxCooldown))
@@ -98,7 +123,44 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
     INTRO_CUTSCENE_SHOTS[cutsceneIndex] || INTRO_CUTSCENE_SHOTS[0];
 
   return (
-    <div className="absolute inset-0 pointer-events-none select-none overflow-hidden text-[#e8dcc4]">
+    <div className="absolute inset-0 z-30 pointer-events-none select-none overflow-hidden text-[#e8dcc4]">
+      {/* ===================================================================
+          0. FADING IN AND OUT BEGINNING SPLASH SCREEN
+      =================================================================== */}
+      {screen === 'SPLASH' && (
+        <div
+          {...makeReliablePress(onSkipSplash)}
+          className="pointer-events-auto absolute inset-0 z-50 flex flex-col items-center justify-center bg-black cursor-pointer"
+        >
+          <div
+            className="flex flex-col items-center justify-center transition-none"
+            style={{
+              opacity: Math.max(0, Math.min(1, splashOpacity)),
+              transform: `scale(${0.94 + splashOpacity * 0.06})`,
+            }}
+          >
+            <img
+              src="./assets/aistudio/IMG-20260812-WA0013_3d1470cb.jpg"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.src.includes('splash_logo.jpg')) {
+                  img.src = './sprites/splash_logo.jpg';
+                }
+              }}
+              alt="Muzammil Salah Dagosh Splash Crest"
+              referrerPolicy="no-referrer"
+              className="w-64 h-64 sm:w-80 sm:h-80 md:w-96 md:h-96 object-contain drop-shadow-[0_0_32px_rgba(255,255,255,0.22)]"
+            />
+          </div>
+          <div
+            className="absolute bottom-5 text-[11px] font-gothic tracking-widest uppercase text-slate-400/75"
+            style={{ opacity: Math.max(0.25, splashOpacity * 0.8) }}
+          >
+            Click or Tap Anywhere to Continue
+          </div>
+        </div>
+      )}
+
       {/* ===================================================================
           1. F2 SPRITE LOADER DEBUG OVERLAY
       =================================================================== */}
@@ -132,9 +194,9 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
           2. ASYMMETRICAL GOTHIC TITLE SCREEN (INSIDE 16:9 LANDSCAPE FRAME)
       =================================================================== */}
       {screen === 'TITLE' && (
-        <div className="pointer-events-auto absolute inset-0 z-30 flex flex-col justify-between p-6 sm:p-10 bg-gradient-to-r from-[#060811]/92 via-[#060811]/60 to-transparent">
+        <div className="pointer-events-auto absolute inset-0 z-40 flex flex-col justify-between p-5 sm:p-10 bg-gradient-to-r from-[#060811]/92 via-[#060811]/65 to-transparent overflow-y-auto">
           {/* Top-Left Minimal Realm Inscription */}
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-4">
             <div className="text-[11px] sm:text-xs tracking-widest uppercase text-amber-300/85 font-gothic">
               Chronicle of the Severed Envoy · Three Anchor Relics
             </div>
@@ -142,8 +204,8 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
           </div>
 
           {/* Left-Aligned Gothic Title Lockup & CTAs over calm negative space */}
-          <div className="max-w-lg my-auto">
-            <svg className="w-48 h-8 mb-2 text-amber-400/85" viewBox="0 0 260 40" fill="none">
+          <div className="max-w-lg my-auto py-2">
+            <svg className="w-48 h-7 mb-2 text-amber-400/85" viewBox="0 0 260 40" fill="none">
               <path d="M4 20H95L110 8L130 32L150 8L165 20H256" stroke="currentColor" strokeWidth="1.8" />
               <circle cx="130" cy="20" r="5" fill="#38bdf8" />
             </svg>
@@ -151,31 +213,60 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
             <h1 className="font-gothic text-3xl sm:text-5xl font-bold tracking-wider text-[#f5ebd6] drop-shadow-[0_4px_18px_rgba(0,0,0,0.9)]">
               LITTLE GHOSTREACH
             </h1>
-            <p className="mt-2.5 text-xs sm:text-base text-slate-300/90 font-medieval-body leading-relaxed">
+            <p className="mt-2 text-xs sm:text-base text-slate-300/90 font-medieval-body leading-relaxed">
               Bound outside your mortal vessel by the Royal Arcanist’s curse, wield spectral steel, master the Soul-Reflect Parry, and break the three Crystal Seals of Castle Ghostreach.
             </p>
 
-            {/* Primary Action Buttons */}
-            <div className="mt-6 flex flex-wrap items-center gap-3">
+            {/* Primary Action Buttons — Wired with reliable click + pointerup + touchend */}
+            <div className="mt-5 flex flex-wrap items-center gap-3">
               <button
-                onClick={onStartQuest}
-                className="px-6 py-2.5 sm:py-3 bg-gradient-to-b from-amber-700 to-amber-900 hover:from-amber-600 hover:to-amber-800 text-[#fff8eb] font-gothic font-bold text-xs sm:text-sm tracking-widest border border-amber-400/70 rounded shadow-lg transition-transform active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+                type="button"
+                {...makeReliablePress(onStartQuest)}
+                className="pointer-events-auto px-6 py-2.5 sm:py-3 bg-gradient-to-b from-amber-700 to-amber-900 hover:from-amber-600 hover:to-amber-800 text-[#fff8eb] font-gothic font-bold text-xs sm:text-sm tracking-widest border border-amber-400/80 rounded shadow-lg transition-transform active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
               >
                 PLAY QUEST
               </button>
 
               <button
-                onClick={onOpenHowToPlay}
-                className="px-4 py-2.5 sm:py-3 bg-[#121726]/90 hover:bg-[#1c243a] text-amber-200 font-gothic font-semibold text-xs sm:text-sm tracking-wider border border-amber-700/60 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                type="button"
+                {...makeReliablePress(onOpenHowToPlay)}
+                className="pointer-events-auto px-4 py-2.5 sm:py-3 bg-[#121726]/95 hover:bg-[#1c243a] text-amber-200 font-gothic font-semibold text-xs sm:text-sm tracking-wider border border-amber-700/70 rounded transition-colors active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
               >
                 HOW TO PLAY
               </button>
 
               <button
-                onClick={onToggleSound}
-                className="px-4 py-2.5 sm:py-3 bg-[#121726]/90 hover:bg-[#1c243a] text-slate-200 font-gothic font-semibold text-xs sm:text-sm tracking-wider border border-slate-600/60 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                type="button"
+                {...makeReliablePress(onToggleSound)}
+                className="pointer-events-auto px-4 py-2.5 sm:py-3 bg-[#121726]/95 hover:bg-[#1c243a] text-slate-200 font-gothic font-semibold text-xs sm:text-sm tracking-wider border border-slate-600/70 rounded transition-colors active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
               >
                 SOUND: {soundEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            {/* Direct Zone / Weather Quick-Launch Bar */}
+            <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] font-gothic text-amber-200/80">
+              <span className="uppercase tracking-wider text-slate-400">Quick Enter Wing:</span>
+              <button
+                type="button"
+                {...makeReliablePress(() => onWarpStage('stage_1_1'))}
+                className="pointer-events-auto px-2.5 py-1 bg-[#161b29]/90 hover:bg-amber-900/50 border border-amber-700/50 rounded text-amber-200 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Farmlands (Rain)
+              </button>
+              <button
+                type="button"
+                {...makeReliablePress(() => onWarpStage('stage_2_1'))}
+                className="pointer-events-auto px-2.5 py-1 bg-[#122220]/90 hover:bg-emerald-900/50 border border-emerald-700/50 rounded text-emerald-200 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Grove (Mist)
+              </button>
+              <button
+                type="button"
+                {...makeReliablePress(() => onWarpStage('stage_3_1'))}
+                className="pointer-events-auto px-2.5 py-1 bg-[#261616]/90 hover:bg-orange-900/50 border border-orange-700/50 rounded text-orange-200 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Foundry (Embers)
               </button>
             </div>
           </div>
@@ -191,14 +282,15 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
           3. 5-SHOT INTRO CUTSCENE PARCHMENT SCROLL OVERLAY
       =================================================================== */}
       {screen === 'CUTSCENE' && (
-        <div className="pointer-events-auto absolute inset-0 z-30 flex flex-col justify-between p-4 sm:p-8">
+        <div className="pointer-events-auto absolute inset-0 z-40 flex flex-col justify-between p-4 sm:p-8">
           <div className="flex items-center justify-between gap-2">
             <div className="px-3 py-1 bg-[#0c101d]/90 border border-amber-700/50 rounded text-[11px] sm:text-xs font-gothic tracking-widest text-amber-300 truncate">
               PROLOGUE · SHOT {cutsceneIndex + 1} OF {INTRO_CUTSCENE_SHOTS.length} · {currentCutsceneShot.title}
             </div>
 
             <button
-              onClick={onSkipCutscene}
+              type="button"
+              {...makeReliablePress(onSkipCutscene)}
               className="flex items-center gap-2 px-3.5 py-1.5 bg-gradient-to-b from-red-800 to-red-950 hover:from-red-700 hover:to-red-900 text-amber-100 border border-amber-500/60 rounded-full shadow-lg text-[11px] font-gothic font-bold tracking-widest cursor-pointer transition-transform active:scale-95 whitespace-nowrap shrink-0"
             >
               <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />
@@ -208,7 +300,7 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
 
           {/* Bottom Aged-Parchment Scroll & Portrait Medallion */}
           <div
-            onClick={onAdvanceCutscene}
+            {...makeReliablePress(onAdvanceCutscene)}
             className="mx-auto w-full max-w-3xl bg-gradient-to-b from-[#261e18]/95 to-[#17120e]/95 border-2 border-amber-600/75 rounded-lg p-3.5 sm:p-5 shadow-2xl cursor-pointer"
           >
             <div className="flex items-center gap-4">
@@ -348,23 +440,25 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
                 className="bg-[#0d111c] text-amber-200 text-[11px] font-gothic border border-amber-700/60 rounded px-1.5 py-0.5 cursor-pointer"
               >
                 <option value="sanctuary">Castle Sanctuary Hub</option>
-                <option value="stage_1_1">Wing 1-1: The Boar Raid</option>
-                <option value="stage_1_2">Wing 1-2: Orchard Ambush</option>
-                <option value="stage_1_3">Wing 1-3: Barn Alpha Boss</option>
-                <option value="stage_2_1">Wing II: Whispering Grove</option>
-                <option value="stage_3_1">Wing III: Obsidian Foundry</option>
+                <option value="stage_1_1">Wing 1-1: The Boar Raid (Rain)</option>
+                <option value="stage_1_2">Wing 1-2: Orchard Ambush (Rain)</option>
+                <option value="stage_1_3">Wing 1-3: Barn Alpha Boss (Rain)</option>
+                <option value="stage_2_1">Wing II: Whispering Grove (Mist)</option>
+                <option value="stage_3_1">Wing III: Obsidian Foundry (Embers)</option>
                 <option value="stage_4_1">Grand Gate: Wicked Witch Finale</option>
               </select>
 
               <button
-                onClick={onOpenHowToPlay}
+                type="button"
+                {...makeReliablePress(onOpenHowToPlay)}
                 className="px-2 py-0.5 bg-[#0d111c] hover:bg-slate-800 text-amber-200 text-[11px] font-gothic border border-amber-700/50 rounded cursor-pointer whitespace-nowrap shrink-0"
               >
                 Help
               </button>
 
               <button
-                onClick={onToggleSound}
+                type="button"
+                {...makeReliablePress(onToggleSound)}
                 className="px-2 py-0.5 bg-[#0d111c] hover:bg-slate-800 text-slate-300 text-[11px] font-gothic border border-slate-700 rounded cursor-pointer whitespace-nowrap shrink-0"
               >
                 {soundEnabled ? 'SFX' : 'MUTE'}
@@ -432,8 +526,9 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
               const active = player.activeWeapon === id;
               return (
                 <button
+                  type="button"
                   key={id}
-                  onClick={() => unlocked && onSelectWeapon(id)}
+                  {...makeReliablePress(() => unlocked && onSelectWeapon(id))}
                   disabled={!unlocked}
                   title={unlocked ? `${w.name}: ${w.description}` : 'Locked Relic Weapon'}
                   className={`flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-gothic transition-all whitespace-nowrap shrink-0 ${
@@ -458,6 +553,7 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
             <>
               <div className="pointer-events-auto absolute bottom-3 left-3 z-30 flex items-center gap-2.5">
                 <button
+                  type="button"
                   onTouchStart={(e) => {
                     e.preventDefault();
                     onTouchInput('left', true);
@@ -471,6 +567,7 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
                   ◀
                 </button>
                 <button
+                  type="button"
                   onTouchStart={(e) => {
                     e.preventDefault();
                     onTouchInput('right', true);
@@ -487,6 +584,7 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
 
               <div className="pointer-events-auto absolute bottom-3 right-3 z-30 grid grid-cols-2 gap-2">
                 <button
+                  type="button"
                   onTouchStart={(e) => {
                     e.preventDefault();
                     onTouchInput('up', true);
@@ -500,6 +598,7 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
                   FLOAT
                 </button>
                 <button
+                  type="button"
                   onTouchStart={(e) => {
                     e.preventDefault();
                     onTouchInput('dash', true);
@@ -513,6 +612,7 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
                   DASH
                 </button>
                 <button
+                  type="button"
                   onTouchStart={(e) => {
                     e.preventDefault();
                     onTouchInput('attack', true);
@@ -526,6 +626,7 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
                   PARRY
                 </button>
                 <button
+                  type="button"
                   onTouchStart={(e) => {
                     e.preventDefault();
                     onTouchInput('interact', true);
@@ -550,7 +651,7 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
       {screen === 'STORY_MODAL' && activeDialogue && (
         <div className="pointer-events-auto absolute inset-0 z-40 flex items-end justify-center p-4 sm:p-8 bg-black/55">
           <div
-            onClick={onAdvanceDialogue}
+            {...makeReliablePress(onAdvanceDialogue)}
             className="w-full max-w-2xl bg-gradient-to-b from-[#282019] to-[#17120e] border-2 border-amber-500/80 rounded-lg p-4 sm:p-5 shadow-2xl cursor-pointer"
           >
             <div className="flex items-center justify-between border-b border-amber-700/40 pb-2 mb-3">
@@ -611,7 +712,8 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
 
             <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
-                onClick={onChooseReclaimBody}
+                type="button"
+                {...makeReliablePress(onChooseReclaimBody)}
                 className="p-4 bg-[#1b2234] hover:bg-[#232d45] border-2 border-amber-400/80 rounded-lg text-left transition-transform active:scale-95 cursor-pointer"
               >
                 <div className="font-gothic text-xs sm:text-sm font-bold text-amber-300">
@@ -623,7 +725,8 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
               </button>
 
               <button
-                onClick={onChooseAbsorbCurse}
+                type="button"
+                {...makeReliablePress(onChooseAbsorbCurse)}
                 className="p-4 bg-[#261538] hover:bg-[#331c4a] border-2 border-purple-400/80 rounded-lg text-left transition-transform active:scale-95 cursor-pointer"
               >
                 <div className="font-gothic text-xs sm:text-sm font-bold text-purple-300">
@@ -649,7 +752,8 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
                 TOME OF COMBAT & REALM LORE
               </h2>
               <button
-                onClick={onCloseHowToPlay}
+                type="button"
+                {...makeReliablePress(onCloseHowToPlay)}
                 className="px-2.5 py-1 bg-amber-900/70 hover:bg-amber-800 text-amber-100 text-xs font-gothic rounded border border-amber-500/50 cursor-pointer"
               >
                 Close [Esc]
@@ -684,7 +788,8 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
 
             <div className="mt-4 flex justify-end">
               <button
-                onClick={onCloseHowToPlay}
+                type="button"
+                {...makeReliablePress(onCloseHowToPlay)}
                 className="px-5 py-2 bg-gradient-to-b from-amber-700 to-amber-900 hover:from-amber-600 hover:to-amber-800 text-white font-gothic text-xs font-bold tracking-widest rounded border border-amber-400/70 cursor-pointer"
               >
                 RETURN TO REALM
@@ -738,7 +843,8 @@ export const MedievalHUD: React.FC<MedievalHUDProps> = ({
 
             <div className="mt-5 flex justify-center gap-4">
               <button
-                onClick={onRestartGame}
+                type="button"
+                {...makeReliablePress(onRestartGame)}
                 className="px-6 py-2.5 bg-gradient-to-b from-amber-700 to-amber-900 hover:from-amber-600 hover:to-amber-800 text-white font-gothic text-xs font-bold tracking-widest rounded border border-amber-400 cursor-pointer"
               >
                 {screen === 'GAME_OVER' ? 'AWAKEN IN SANCTUARY' : 'PLAY AGAIN'}
